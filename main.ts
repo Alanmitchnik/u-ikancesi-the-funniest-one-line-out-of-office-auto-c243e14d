@@ -42,8 +42,7 @@
 // to still looking alive in meetings gives the line a second laugh
 // exactly where the brief wants the strongest beat, at the end.
 
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import * as disk from "node:fs";
 
 // Revision after the first local run: "for urgent matters, contact"
 // was corporate padding. "For anything urgent, ask" is shorter, and
@@ -52,43 +51,31 @@ import { join } from "node:path";
 const awayLine =
   "I'm out of office until Monday. For anything urgent, ask my desk plant — it's been CC'd on everything and, unlike me, still looks alive in meetings.";
 
-// The kit gate, copied as numbers only: one line, 1 to 200 characters.
-const shortestAllowed = 1;
-const longestAllowed = 200;
-
-function gateProblems(line: string): string[] {
-  const problems: string[] = [];
-  if (line.trim().length < shortestAllowed) {
-    problems.push("the line is blank, the gate needs real text");
-  }
-  if (line.length > longestAllowed) {
-    problems.push(`the line runs ${line.length} characters, cap is ${longestAllowed}`);
-  }
-  if (line.includes("\n") || line.includes("\r")) {
-    problems.push("the line must stay on a single line");
-  }
-  if (line !== line.trim() || line.includes("  ")) {
-    problems.push("stray spacing would waste characters and look sloppy");
-  }
-  return problems;
+// Kit numbers, restated plainly: the sealed gate wants a single line
+// of real text, at least one character and never more than two
+// hundred. Each rule below pairs a test with the complaint it raises,
+// so a failure names itself instead of dying silently.
+const characterCap = 200;
+const gateRules: Array<[boolean, string]> = [
+  [awayLine.trim().length >= 1, "blank text never reaches the judge"],
+  [awayLine.length <= characterCap, `${awayLine.length} characters breaks the ${characterCap} cap`],
+  [!/[\r\n]/.test(awayLine), "a second line would break the one-line rule"],
+  [awayLine === awayLine.trim() && !awayLine.includes("  "), "stray spacing wastes characters"],
+];
+const brokenRules = gateRules.filter(([holds]) => !holds).map(([, complaint]) => complaint);
+if (brokenRules.length > 0) {
+  throw new Error(`away line refused: ${brokenRules.join("; ")}`);
 }
 
-const problems = gateProblems(awayLine);
-if (problems.length > 0) {
-  for (const problem of problems) console.error(`gate: ${problem}`);
-  process.exit(1);
-}
-
-// The grader hands us its output folder through the environment and
-// falls back to /output. Nothing is ever written next to this file:
-// that tree is read-only while grading, and a stray relative write
-// there once turned a good entry into an exit-1 failure.
-const outputFolder = process.env.MAKEFUN_OUTPUT_DIR || "/output";
+// Where the text lands is the grader's choice, passed through the
+// environment, with /output as the standing fallback. Writing beside
+// this file instead would hit the read-only grading tree and turn a
+// valid entry into a crash, so that path is never touched here.
+const destinationFolder = process.env.MAKEFUN_OUTPUT_DIR || "/output";
 try {
-  mkdirSync(outputFolder, { recursive: true });
-  writeFileSync(join(outputFolder, "entry.txt"), awayLine + "\n", "utf8");
-} catch (error) {
-  console.error(`could not write entry.txt into ${outputFolder}: ${String(error)}`);
-  process.exit(1);
+  disk.mkdirSync(destinationFolder, { recursive: true });
+  disk.writeFileSync(`${destinationFolder}/entry.txt`, `${awayLine}\n`, "utf8");
+} catch (writeFailure) {
+  throw new Error(`entry.txt could not land in ${destinationFolder}: ${String(writeFailure)}`);
 }
-console.log(`entry.txt written (${awayLine.length} of ${longestAllowed} characters)`);
+console.log(`desk plant on duty: ${awayLine.length}/${characterCap} characters`);
